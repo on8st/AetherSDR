@@ -1,6 +1,8 @@
 // Radio Vitals must distinguish an unsupported PA-temperature instrument from
 // one that merely has not received its first sample. Capability changes hide
 // and restore both the gauge and its unit selector as radio families change.
+// A radio that declares both PA instruments gets PA current on its own
+// row beside the temperature, on receive and transmit alike.
 
 #include "gui/HGauge.h"
 #include "gui/MeterApplet.h"
@@ -53,10 +55,19 @@ int main(int argc, char** argv)
 
     check(paTempWidget != nullptr, "Radio Vitals exposes a PA-temperature gauge");
     check(unitButton != nullptr, "Radio Vitals exposes the temperature-unit selector");
+    QWidget* paCurrentWidget =
+        applet.findChild<QWidget*>(QStringLiteral("mtrPaCurrentGauge"));
+    check(paCurrentWidget != nullptr,
+          "Radio Vitals exposes a PA-current row for radios with both instruments");
     if (!paTempWidget || !unitButton) {
         return failures;
     }
     auto* paTempGauge = static_cast<HGauge*>(paTempWidget);
+    auto* paCurrentGauge = static_cast<HGauge*>(paCurrentWidget);
+    const auto currentRowHidden = [paCurrentGauge]() {
+        return !paCurrentGauge || paCurrentGauge->isHidden();
+    };
+    check(currentRowHidden(), "the PA-current row is hidden before any radio connects");
 
     MeterModel model;
     MeterDef paTemp;
@@ -72,6 +83,9 @@ int main(int argc, char** argv)
           "a capable radio's live PA temperature reaches the gauge");
     check(paTempGauge->property("gaugeLabel").toString() == QStringLiteral("55.0°C"),
           "a capable radio's live PA temperature labels the gauge");
+
+    check(currentRowHidden(),
+          "a temperature-only radio (Flex) shows no PA-current row");
 
     applet.setPaInstrumentTelemetryState(true, false, false);
     check(paTempGauge->isHidden(),
@@ -138,6 +152,8 @@ int main(int argc, char** argv)
           "PA-current capability starts with a neutral label");
     check(paTempGauge->accessibleName() == QStringLiteral("PA drain current"),
           "PA-current capability exposes the selected instrument to assistive technology");
+    check(currentRowHidden(),
+          "a current-only radio (IC-9700) keeps the reused row, not a second one");
     if (QAccessible::isActive()) {
         check(g_nameChangedObject == paTempGauge,
               "changing instruments emits NameChanged for the reused gauge");
@@ -174,9 +190,9 @@ int main(int argc, char** argv)
     check(paTempGauge->value() == 0.0f,
           "a late PA-current reply after unkey cannot restore a stale reading");
 
-    // Temperature has priority when a future backend honestly declares both
-    // instruments. The current capability is a fallback face, not a reason to
-    // suppress or overwrite the preferred temperature reading.
+    // A radio that declares both instruments keeps temperature on its
+    // row and gets PA current on a row of its own. Current never overwrites
+    // the temperature face.
     applet.setPaInstrumentTelemetryState(true, true, true);
     model.updateValues({2}, {static_cast<qint16>(12 * 256)});
     model.updateValues({1}, {static_cast<qint16>(61 * 64)});
@@ -192,7 +208,58 @@ int main(int argc, char** argv)
               == QStringLiteral("61.0°C"),
           "PA current cannot overwrite the preferred temperature instrument");
 
+    if (paCurrentGauge) {
+        check(!paCurrentGauge->isHidden(),
+              "both instruments declared shows the PA-current row beside the temperature");
+        check(paCurrentGauge->accessibleName() == QStringLiteral("PA current"),
+              "the PA-current row has its own accessible name");
+        check(!paCurrentGauge->accessibleDescription().isEmpty()
+                  && !paCurrentGauge->accessibleDescription().contains(
+                      QStringLiteral("calibrat"), Qt::CaseInsensitive),
+              "the PA-current row describes itself and claims no calibration");
+        check(paCurrentGauge->property("gaugeLabel").toString()
+                  == QStringLiteral("14.00 A"),
+              "the PA-current row reads on receive (not keyed), in amps to 2 decimals");
+        check(paCurrentGauge->property("gaugeMax").toFloat() == 20.0f,
+              "the PA-current row's scale is the radio's own PACURRENT definition");
+
+        // HL2-shaped definition: the converter's top count is about 2.07 A.
+        paCurrent.high = 2.0696;
+        model.defineMeter(paCurrent);
+        applet.setPaInstrumentTelemetryState(true, true, false);
+        check(currentRowHidden(),
+              "withdrawing the current capability hides the PA-current row");
+        applet.setPaInstrumentTelemetryState(true, true, true);
+        check(paCurrentGauge->property("gaugeLabel").toString()
+                  == QStringLiteral("PA Current"),
+              "a capability edge clears the previous PA-current reading");
+        check(qAbs(paCurrentGauge->property("gaugeMax").toFloat() - 2.0696f) < 1e-4f,
+              "an HL2-shaped definition sets a 0-2.07 A scale");
+        check(paCurrentGauge->property("gaugeTicks").toString()
+                  == QStringLiteral("0,0.5,1,1.5,2"),
+              "the 0-2.07 A scale ticks every half ampere");
+        model.updateValues({2}, {static_cast<qint16>(130)}); // 130/256 A
+        check(paCurrentGauge->property("gaugeLabel").toString()
+                  == QStringLiteral("0.51 A"),
+              "a sub-ampere reading shows 2 decimals");
+        applet.setTransmitting(true);
+        model.updateValues({2}, {static_cast<qint16>(256)});
+        check(paCurrentGauge->property("gaugeLabel").toString()
+                  == QStringLiteral("1.00 A"),
+              "the PA-current row keeps reading while transmitting");
+        applet.setTransmitting(false);
+        check(paCurrentGauge->property("gaugeLabel").toString()
+                  == QStringLiteral("1.00 A"),
+              "unkey does not blank a reading the radio reports on receive too");
+    }
+
     applet.setPaInstrumentTelemetryState(false, false, false);
+    check(currentRowHidden(), "disconnect hides the PA-current row");
+    if (paCurrentGauge) {
+        check(paCurrentGauge->property("gaugeLabel").toString()
+                  == QStringLiteral("PA Current"),
+              "disconnect clears the PA-current row's reading");
+    }
     check(!paTempGauge->isHidden(),
           "disconnect restores the permissive PA-temperature surface after current");
     check(paTempGauge->property("gaugeLabel").toString() == QStringLiteral("PA Temp"),

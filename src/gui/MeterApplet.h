@@ -13,8 +13,8 @@ class MeterModel;
 class HGauge;
 
 // Radio hardware telemetry applet — shows the available PA instrument
-// (temperature, or drain current when temperature is unavailable), supply
-// voltage, and fan speed. Uses MeterModel's normalized telemetry rather than
+// (temperature, or drain current when temperature is unavailable; both rows
+// when the radio declares both), supply voltage, and fan speed. Uses MeterModel's normalized telemetry rather than
 // reaching into a family backend.
 class MeterApplet : public QWidget {
     Q_OBJECT
@@ -46,11 +46,17 @@ private:
     void onMeterUpdated(int index, float value);
     void updatePaTempDisplay();
     void updatePaInstrumentState();
+    void resetPaCurrentRow();
+    void applyPaCurrentRowRange();
     void resetSupplyVoltageDisplay();
 
     MeterModel* m_model{nullptr};
 
     HGauge* m_paTempGauge{nullptr};
+    // Its own row, under PA Temp, only when the radio declares both
+    // instruments. A reading in receive and transmit alike.
+    HGauge* m_paCurrentGauge{nullptr};
+    float m_paCurrentRowHigh{0.0f};
     HGauge* m_supplyGauge{nullptr};
     HGauge* m_fanGauge{nullptr};
 

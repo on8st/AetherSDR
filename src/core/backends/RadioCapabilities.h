@@ -842,9 +842,10 @@ struct RadioCapabilities {
     bool hasPaTemperatureTelemetry = false;
 
     // The radio reports PA drain current as calibrated live telemetry. The
-    // Radio Vitals applet may reuse its PA-instrument row for this only when
-    // PA temperature is unavailable; the capability is deliberately separate
-    // because some radios define PACURRENT with an unusable/clipped range.
+    // Radio Vitals applet reuses its PA-instrument row for this when PA
+    // temperature is unavailable, and gives it a row of its own when both are
+    // declared; the capability is deliberately separate because some radios
+    // define PACURRENT with an unusable/clipped range.
     bool hasPaCurrentTelemetry = false;
 
     // A PROTOCOL audit of the PA telemetry the radio's wire format can carry at

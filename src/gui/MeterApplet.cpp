@@ -12,6 +12,8 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
+#include <iterator>
+
 namespace AetherSDR {
 
 namespace {
@@ -104,6 +106,24 @@ static const QVector<HGauge::Tick> kPaCurrentTicks = {
 constexpr float kPaCurrentWarningAmps = 18.0f;
 constexpr float kPaCurrentRedlineAmps = 20.0f; // wfview IC-9700 table marks full scale red
 
+// Ticks for the PA-current row's scale, which is the radio's own PACURRENT
+// definition: at most five intervals, at a round step.
+QVector<HGauge::Tick> paCurrentRowTicks(float high)
+{
+    static constexpr float kSteps[] = {0.25f, 0.5f, 1.0f, 2.0f, 5.0f, 10.0f, 20.0f, 50.0f};
+    float step = kSteps[std::size(kSteps) - 1];
+    for (const float s : kSteps) {
+        if (high / s <= 5.0f) {
+            step = s;
+            break;
+        }
+    }
+    QVector<HGauge::Tick> ticks;
+    for (float v = 0.0f; v <= high + 1e-4f; v += step)
+        ticks.append({v, QString::number(v, 'g', 3)});
+    return ticks;
+}
+
 } // namespace
 
 MeterApplet::MeterApplet(QWidget* parent)
@@ -154,6 +174,19 @@ MeterApplet::MeterApplet(QWidget* parent)
     m_paTempGauge->setAccessibleName(tr("PA temperature"));
     vbox->addWidget(m_paTempGauge);
 
+    // ── PA current, beside the temperature ─────────────────────────────────
+    // Only for a radio that declares BOTH instruments; a radio with current
+    // and no temperature keeps the single reused row above (IC-9700).
+    m_paCurrentGauge = new HGauge(0.0f, 1.0f, 1.0f, "PA Current", "",
+        paCurrentRowTicks(1.0f), this);
+    m_paCurrentGauge->setObjectName(QStringLiteral("mtrPaCurrentGauge"));
+    m_paCurrentGauge->setAccessibleName(tr("PA current"));
+    m_paCurrentGauge->setAccessibleDescription(
+        tr("PA drain current in amperes, as the radio reports it, "
+           "on receive and transmit. A reading, not a control."));
+    m_paCurrentGauge->setVisible(false);
+    vbox->addWidget(m_paCurrentGauge);
+
     // ── Supply voltage gauge ───────────────────────────────────────────────────
     m_supplyGauge = new HGauge(10.0f, 16.0f, 15.0f, "Supply Voltage", "",
         {{10.5f, "10.5"}, {12, "12"}, {13.8f, "13.8"}, {15, "15"}},
@@ -201,6 +234,16 @@ void MeterApplet::setMeterModel(MeterModel* model)
             this, &MeterApplet::onMeterUpdated);
     connect(model, &MeterModel::paCurrentChanged,
             this, [this](float amps) {
+        if (m_paInstrumentConnected && m_paCurrentAvailable
+            && m_paTemperatureAvailable) {
+            // Its own row, not gated on transmit: the radio reports it on
+            // receive too (an HL2 reads near 0 A unkeyed, its PA bias is off).
+            applyPaCurrentRowRange();
+            m_paCurrentGauge->setValue(amps);
+            m_paCurrentGauge->setLabel(
+                QStringLiteral("%1 A").arg(amps, 0, 'f', 2));
+            return;
+        }
         if (!m_paCurrentAvailable || m_paTemperatureAvailable
             || !m_transmitting) {
             return;
@@ -237,8 +280,13 @@ void MeterApplet::updatePaInstrumentState()
 {
     m_paTemp = 0.0f;
     m_hasPaTemp = false;
+    resetPaCurrentRow();
 
     if (m_paInstrumentConnected && m_paTemperatureAvailable) {
+        if (m_paCurrentAvailable) {
+            applyPaCurrentRowRange();
+            m_paCurrentGauge->setVisible(true);
+        }
         updatePaTempDisplay();
         m_paTempGauge->setValueImmediate(m_tempFahrenheit ? 32.0f : 0.0f);
         m_paTempGauge->setLabel(QStringLiteral("PA Temp"));
@@ -265,6 +313,33 @@ void MeterApplet::updatePaInstrumentState()
     setAccessibleNameAndNotify(m_paTempGauge, tr("PA temperature"));
     m_paTempGauge->setVisible(!m_paInstrumentConnected);
     m_tempUnitBtn->setVisible(!m_paInstrumentConnected);
+}
+
+void MeterApplet::resetPaCurrentRow()
+{
+    // A reading belongs to one radio session, like the temperature above.
+    m_paCurrentGauge->setValueImmediate(0.0f);
+    m_paCurrentGauge->setLabel(QStringLiteral("PA Current"));
+    m_paCurrentGauge->setVisible(false);
+}
+
+void MeterApplet::applyPaCurrentRowRange()
+{
+    // The scale is the radio's own PACURRENT definition (an HL2's converter
+    // tops out near 2.07 A). Red at full scale only: a reading there may be
+    // clipped. No warning band is claimed without a documented limit.
+    if (!m_model)
+        return;
+    const MeterDef* def =
+        m_model->meterDef(m_model->findMeter(QStringLiteral("RAD"),
+                                             QStringLiteral("PACURRENT")));
+    if (!def || def->high <= def->low)
+        return;
+    const float high = static_cast<float>(def->high);
+    if (high == m_paCurrentRowHigh)
+        return;
+    m_paCurrentRowHigh = high;
+    m_paCurrentGauge->setRange(0.0f, high, high, paCurrentRowTicks(high));
 }
 
 void MeterApplet::setTransmitting(bool transmitting)

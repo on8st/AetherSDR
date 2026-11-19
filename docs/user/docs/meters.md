@@ -81,7 +81,7 @@ The geometry behind the curves is documented in [docs/cross-needle-meter-math.md
 
 ### Radio Vitals (MTR)
 
-Gauges for the radio's hardware: **PA Temp**, **Supply Voltage** and **Main Fan**, each with its live value printed on the gauge. The **°C / °F** button in the "Radio Hardware" header switches the temperature unit and is remembered. On radios that report PA current, that gauge reads **PA Current** instead and the °C/°F button is hidden.
+Gauges for the radio's hardware: **PA Temp**, **Supply Voltage** and **Main Fan**, each with its live value printed on the gauge. The **°C / °F** button in the "Radio Hardware" header switches the temperature unit and is remembered. On radios that report PA current and no PA temperature, that gauge reads **PA Current** instead and the °C/°F button is hidden. On radios that report both, a **PA Current** gauge sits under **PA Temp** and reads in amps to two decimals, on receive and while transmitting; its scale is the range the radio reports for that reading.
 
 While connected to a radio without supply-voltage telemetry, **Supply Voltage** stays visible and dimmed. Its tooltip and screen-reader description say "This radio does not report its supply voltage." Radios that report supply voltage show the live reading; disconnecting clears the previous radio's reading.
 
