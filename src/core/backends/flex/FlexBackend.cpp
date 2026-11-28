@@ -1046,6 +1046,7 @@ RadioCapabilities FlexBackend::capabilities() const
     caps.hasPaCurrentTelemetry = false;
     caps.speechProcessorControl = RadioCapabilities::SpeechProcessorControl{
         2, QStringLiteral("PROC")};
+    caps.hostTxVoiceDefault = std::nullopt;
     caps.hasMainFanTelemetry = true;
 
     // Advertise the "flex" extension namespace: the amp/tuner operate/bypass/

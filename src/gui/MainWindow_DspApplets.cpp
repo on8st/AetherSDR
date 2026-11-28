@@ -34,7 +34,6 @@
 #include "core/AudioEngine.h"
 #include "core/ClientComp.h"
 #include "core/ClientEq.h"
-#include "core/HostSpeechProcessorPreset.h"
 #include "core/HostVoiceChainPolicy.h"
 #include "core/LogManager.h"
 #include "models/RadioModel.h"
@@ -933,16 +932,10 @@ void MainWindow::applySpeechProcessorToClientComp(bool operatorIntent)
     const bool switchedOn = on && !m_lastAppliedProcEnable;
     if (operatorIntent && on && (levelChanged || switchedOn)) {
         // NOR / DX / DX+ (core/HostSpeechProcessorPreset.h).
-        applyHostSpeechProcessorPreset(*comp, level);
+        m_audio->applyTxSpeechProcessorPreset(level);
     }
     if (comp->isEnabled() != on)
         comp->setEnabled(on);
-
-    // On a radio that relies on this compressor (the HL2) it starts on with
-    // nothing stored, so switching PROC off has to survive a restart.
-    const auto voiceDefault = m_radioModel.backendCapabilities().hostTxVoiceDefault;
-    if (operatorIntent && voiceDefault && voiceDefault->compressor)
-        m_audio->storeHostTxCompressorProcChoice(on);
 
     m_lastAppliedProcEnable = on;
     m_lastAppliedProcLevel = level;
@@ -1075,7 +1068,16 @@ void MainWindow::wireHostModulatedVoiceChain()
     // reporting a strip-originated enable — and may only sync the enable flag.
     connect(&m_radioModel.transmitModel(),
             &TransmitModel::speechProcessorCommandIssued, this,
-            [this] { applySpeechProcessorToClientComp(true); });
+            [this] {
+        applySpeechProcessorToClientComp(true);
+        // On a radio that relies on this compressor (the HL2) it starts on with
+        // nothing stored, so PROC switched off has to survive a restart. Stored
+        // here and only here: the connect re-push below is not the operator.
+        const auto voiceDefault = m_radioModel.backendCapabilities().hostTxVoiceDefault;
+        if (m_audio && hostModulatesTxAudio() && voiceDefault && voiceDefault->compressor)
+            m_audio->storeHostTxCompressorProcChoice(
+                m_radioModel.transmitModel().speechProcessorEnable());
+    });
     connect(&m_radioModel.transmitModel(), &TransmitModel::micStateChanged,
             this, [this] { applySpeechProcessorToClientComp(false); });
 
@@ -1156,6 +1158,35 @@ void MainWindow::wireHostModulatedVoiceChain()
                 if (auto* t = m_appletPanel->clientCompTxApplet()) t->refreshEnableFromEngine();
             }
         }
+    });
+
+    // AetherTX's compressor follows the connected radio while the operator has
+    // stored no choice: on for a radio that relies on it (RFC #7524, option 2).
+    // On the GUI thread (context `this`): it refreshes a widget and the model.
+    // It runs inside publishCapabilities, before the connect edge above, so the
+    // model's PROC is set to what the default did and the re-push and the 20 Hz
+    // mirror agree with it. Only when the radio's record changes, so a
+    // mid-session revision (an HL2 span change) never switches it during an over.
+    connect(&m_radioModel, &RadioModel::capabilitiesChanged, this,
+            [this](bool connected, const RadioCapabilities& capabilities) {
+        const auto voiceDefault = capabilities.hostTxVoiceDefault;
+        const bool wants = voiceDefault && voiceDefault->compressor;
+        if (!hostTxVoiceDefaultEdge(connected, m_hostTxVoiceDefaultApplied, wants)) {
+            if (!connected)
+                m_hostTxVoiceDefaultApplied.reset();
+            return;
+        }
+        m_hostTxVoiceDefaultApplied = wants;
+        if (!m_audio || !m_audio->applyHostTxVoiceDefault(wants))
+            return;
+        if (hostModulatesTxAudio()) {
+            auto& tx = m_radioModel.transmitModel();
+            const bool on = m_audio->clientCompTx()->isEnabled();
+            // The default runs NOR (level 0); never speechProcessorCommandIssued.
+            tx.applySpeechProcessorState(on, on ? 0 : tx.speechProcessorLevel());
+        }
+        if (m_appletPanel && m_appletPanel->clientCompTxApplet())
+            m_appletPanel->clientCompTxApplet()->refreshEnableFromEngine();
     });
 
     // DSP -> meter, and DSP -> operator.

@@ -538,6 +538,7 @@ RadioCapabilities IcomCivBackend::capabilities() const
     } else {
         c.speechProcessorControl = std::nullopt;
     }
+    c.hostTxVoiceDefault = std::nullopt;
     // Publish the momentary UI only when the active model profile attests both
     // the XFC command family and the FM facet's release contract. An address is
     // identity, not evidence that a command shape is supported.

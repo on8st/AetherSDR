@@ -582,6 +582,7 @@ RadioCapabilities AnanBackend::capabilities() const
     // drop notice correctly stands.
     c.voxControl = std::nullopt;
     c.speechProcessorControl = std::nullopt;
+    c.hostTxVoiceDefault = std::nullopt;
     c.txMonitorControl = std::nullopt;
     // The radio's speaker output: setLineoutMute() sends it silence and
     // setLineoutGain() scales the samples this host feeds it.

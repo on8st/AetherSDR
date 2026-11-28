@@ -818,7 +818,7 @@ struct RadioCapabilities {
     // field set true starts that stage ON while the operator has stored no
     // choice for it; a stored choice always wins, and a radio without the
     // record gets AetherTX's own default (off). Read by
-    // AudioEngine::applyHostTxVoiceDefault() on every connected capability edge.
+    // AudioEngine::applyHostTxVoiceDefault() when it changes within a connection.
     struct HostTxVoiceDefault {
         // AetherTX's compressor: the strip's Compressor, and PROC on the P/CW
         // applet of a host-modulating radio.

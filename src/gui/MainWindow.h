@@ -2363,6 +2363,9 @@ private:
     // connect-time re-push and the family-swap unwind
     // (core/HostVoiceChainPolicy.h), so neither touches an untouched strip.
     bool m_hostVoiceChainOwned{false};
+    // The connected radio's HostTxVoiceDefault compressor field last applied
+    // (AudioEngine::applyHostTxVoiceDefault); empty while disconnected.
+    std::optional<bool> m_hostTxVoiceDefaultApplied;
     // True while a graphic EQ restored from settings waits for its first
     // host-modulating connect. It licenses the re-push only; a Flex connect
     // clears it, because the radio then writes the model.

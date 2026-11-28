@@ -626,12 +626,17 @@ public:
     // A connected radio's default for AetherTX's compressor
     // (RadioCapabilities::HostTxVoiceDefault): with no stored choice it is
     // switched on for a radio that relies on it and off for any other, in memory
-    // only, so the default is never mistaken for a choice. A stored choice is
-    // left alone. Returns whether the compressor's enable changed.
+    // only, so the default is never mistaken for a choice. A stored strip choice
+    // is left alone; PROC's stored Off switches it off on such a radio. Nothing
+    // under BYPASS. Returns whether the compressor's enable changed.
     bool applyHostTxVoiceDefault(bool radioWantsCompressor);
-    // PROC moved by the operator on a radio that relies on the compressor:
-    // stores Off, or clears a stored Off (HostVoiceChainPolicy.h).
+    // The operator's PROC command on a radio that relies on the compressor:
+    // Off is stored under its own key, On clears it. Never ClientCompTxEnabled
+    // (HostVoiceChainPolicy.h).
     void storeHostTxCompressorProcChoice(bool procOn);
+    // PROC's NOR (0) / DX (1) / DX+ (2) on the TX compressor
+    // (HostSpeechProcessorPreset.h); the enable is left alone.
+    void applyTxSpeechProcessorPreset(int level);
 
     // Client-side RX gate — persistence mirrors the compressor. AetherTX
     // has no gate (RN2 replaces it) and no de-esser; migrateRetiredTxStages()
@@ -1504,17 +1509,17 @@ private:
     // block. TxChainStage::None terminates the list; unused slots are zero.
     // Default canonical order: [Tube, Eq, Comp, Enh, Reverb].
     std::atomic<uint64_t> m_txChainPacked{0};
+    // The compressor values applyHostTxVoiceDefault() replaced with PROC's NOR.
+    struct HostTxDefaultCompSaved {
+        float thresholdDb, ratio, makeupDb, attackMs, releaseMs, kneeDb;
+    };
+    std::optional<HostTxDefaultCompSaved> m_hostTxDefaultCompSaved;
     // Master-bypass snapshot — the stages that were enabled at the
     // moment setTxBypassed(true) was called.  Used solely to restore
     // exactly that set when bypass is released; m_txBypassActive is
     // the source of truth for "currently bypassed" (see issue #2892:
     // clicking BYPASS when all stages are already disabled yields an
     // empty snapshot, so the snapshot alone cannot represent state).
-    // The compressor values applyHostTxVoiceDefault() replaced with PROC's NOR.
-    struct HostTxDefaultCompSaved {
-        float thresholdDb, ratio, makeupDb, attackMs, releaseMs, kneeDb;
-    };
-    std::optional<HostTxDefaultCompSaved> m_hostTxDefaultCompSaved;
     QVector<TxChainStage> m_txBypassSnapshot;
     // RN2 TX is functionally a chain member but lives outside the
     // user-orderable TxChainStage enum (it runs ahead of the chain in

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 // When the Flex-shaped voice controls (PROC, 8-band graphic EQ) may write the
 // SHARED ClientComp / ClientEq objects the Aetherial strip also edits (#4609).
 // `chainOwned`: has such a control written them in this process, so they hold
@@ -8,22 +10,31 @@
 // A graphic EQ restored from settings (EqualizerModel::State) is not ownership:
 // nothing is written until a host-modulating connect re-pushes it. The strip
 // persists ClientEq/ClientComp under its own keys, which the graphic EQ never
-// writes. PROC's level does not persist; its on/off does only on a radio that
-// relies on AetherTX's compressor (RadioCapabilities::HostTxVoiceDefault).
+// writes. PROC's level does not persist; PROC switched off does only on a radio
+// that relies on AetherTX's compressor (RadioCapabilities::HostTxVoiceDefault),
+// under its own key, never `ClientCompTxEnabled`.
 
 namespace AetherSDR {
 
 // The operator's stored choice for AetherTX's compressor
-// (`ClientCompTxEnabled`): written by every strip, chain, BYPASS and profile
-// path that turns it on, off or edits it; absent on an install where none has.
+// (`ClientCompTxEnabled`): written only by the strip, chain, BYPASS and profile
+// paths (AudioEngine::saveClientCompSettings); absent on an install where none
+// has. PROC never writes it.
 enum class StoredTxCompressorChoice { None, Off, On };
 
-// Is the compressor on for this radio? A stored choice always wins; with none,
-// a radio that relies on it (`radioWantsCompressor`, the HL2) gets it on and
-// every other radio AetherTX's own default, off.
-constexpr bool hostTxCompressorOn(StoredTxCompressorChoice stored,
+// Is the compressor on for this radio? `procOff` is PROC switched off on a radio
+// that relies on the compressor, kept under its own key
+// (AudioEngine::storeHostTxCompressorProcChoice) and cleared by every strip
+// store, so when present it is the newer choice; it counts only on such a radio.
+// Then a stored strip choice; with neither, a radio that relies on it
+// (`radioWantsCompressor`, the HL2) gets it on and every other radio AetherTX's
+// own default, off.
+constexpr bool hostTxCompressorOn(StoredTxCompressorChoice stored, bool procOff,
                                   bool radioWantsCompressor) noexcept
 {
+    if (radioWantsCompressor && procOff) {
+        return false;
+    }
     switch (stored) {
     case StoredTxCompressorChoice::Off: return false;
     case StoredTxCompressorChoice::On:  return true;
@@ -32,18 +43,14 @@ constexpr bool hostTxCompressorOn(StoredTxCompressorChoice stored,
     return radioWantsCompressor;
 }
 
-// What the operator moving PROC on such a radio leaves stored. Off is stored,
-// so it survives a restart. On clears a stored Off, so the radio's default (on)
-// applies again and another radio keeps AetherTX's (off); a stored On, which the
-// strip wrote, stays.
-constexpr StoredTxCompressorChoice storedChoiceAfterProc(
-    bool procOn, StoredTxCompressorChoice stored) noexcept
+// Does this capability edge apply the radio's default? Only when the radio's
+// record changes within a connection (`previous` is what was applied since the
+// connect edge, empty before it), so a mid-session revision such as an HL2 span
+// change never switches the compressor during an over.
+constexpr bool hostTxVoiceDefaultEdge(bool connected, std::optional<bool> previous,
+                                      bool radioWantsCompressor) noexcept
 {
-    if (!procOn) {
-        return StoredTxCompressorChoice::Off;
-    }
-    return stored == StoredTxCompressorChoice::Off ? StoredTxCompressorChoice::None
-                                                   : stored;
+    return connected && previous != radioWantsCompressor;
 }
 
 // May a connection edge re-push the operator's PROC and graphic-EQ state onto

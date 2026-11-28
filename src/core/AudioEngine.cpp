@@ -7085,12 +7085,21 @@ void AudioEngine::loadClientCompSettings()
     m_txChainPacked.store(packChain(stages), std::memory_order_release);
 }
 
+namespace {
+constexpr auto kClientCompTxEnabledKey = "ClientCompTxEnabled";
+// PROC switched off on a radio that relies on the compressor (the HL2). Its own
+// key, so PROC never rewrites the strip's ClientCompTxEnabled.
+constexpr auto kHostTxProcCompressorOffKey = "HostTxProcCompressorOff";
+}  // namespace
+
 void AudioEngine::saveClientCompSettings() const
 {
     if (!m_clientCompTx) return;
     auto& s = AppSettings::instance();
+    // A strip store is the newest choice, so PROC's stored Off yields to it.
+    s.remove(kHostTxProcCompressorOffKey);
     auto toBool = [](bool on) { return on ? QString("True") : QString("False"); };
-    s.setValue("ClientCompTxEnabled",     toBool(m_clientCompTx->isEnabled()));
+    s.setValue(kClientCompTxEnabledKey,   toBool(m_clientCompTx->isEnabled()));
     s.setValue("ClientCompTxThresholdDb", QString::number(m_clientCompTx->thresholdDb()));
     s.setValue("ClientCompTxRatio",       QString::number(m_clientCompTx->ratio()));
     s.setValue("ClientCompTxAttackMs",    QString::number(m_clientCompTx->attackMs()));
@@ -7116,8 +7125,6 @@ void AudioEngine::saveClientCompSettings() const
 }
 
 namespace {
-constexpr auto kClientCompTxEnabledKey = "ClientCompTxEnabled";
-
 StoredTxCompressorChoice storedTxCompressorChoice()
 {
     auto& s = AppSettings::instance();
@@ -7132,15 +7139,23 @@ StoredTxCompressorChoice storedTxCompressorChoice()
 
 bool AudioEngine::applyHostTxVoiceDefault(bool radioWantsCompressor)
 {
-    if (!m_clientCompTx) return false;
+    // Under BYPASS every stage stays out; the snapshot decides what comes back.
+    if (!m_clientCompTx || isTxBypassed()) return false;
     const StoredTxCompressorChoice stored = storedTxCompressorChoice();
-    if (stored != StoredTxCompressorChoice::None) {
-        return false;   // loadClientCompSettings() already applied it
-    }
-    const bool on = hostTxCompressorOn(stored, radioWantsCompressor);
+    const bool procOff = AppSettings::instance().contains(kHostTxProcCompressorOffKey);
+    const bool on = hostTxCompressorOn(stored, procOff, radioWantsCompressor);
     if (m_clientCompTx->isEnabled() == on) return false;
-    // The radio's default runs PROC's NOR (variant10c, ON8ST 2026-11-28); the
-    // values it replaced come back when another radio turns it off again.
+    if (radioWantsCompressor && procOff) {
+        // PROC's stored Off: the enable only, the strip's values stay.
+        m_clientCompTx->setEnabled(false);
+        qCInfo(lcAudio) << "AudioEngine: PROC was switched off on this radio; compressor off";
+        return true;
+    }
+    if (stored != StoredTxCompressorChoice::None) {
+        return false;   // loadClientCompSettings() applied it; what changed since is the operator's
+    }
+    // The radio's default runs PROC's NOR; the values it replaced come back
+    // when another radio turns it off again.
     if (on) {
         m_hostTxDefaultCompSaved = HostTxDefaultCompSaved{
             m_clientCompTx->thresholdDb(), m_clientCompTx->ratio(), m_clientCompTx->makeupDb(),
@@ -7165,12 +7180,17 @@ bool AudioEngine::applyHostTxVoiceDefault(bool radioWantsCompressor)
 void AudioEngine::storeHostTxCompressorProcChoice(bool procOn)
 {
     auto& s = AppSettings::instance();
-    switch (storedChoiceAfterProc(procOn, storedTxCompressorChoice())) {
-    case StoredTxCompressorChoice::Off: s.setValue(kClientCompTxEnabledKey, "False"); break;
-    case StoredTxCompressorChoice::On:  s.setValue(kClientCompTxEnabledKey, "True"); break;
-    case StoredTxCompressorChoice::None: s.remove(kClientCompTxEnabledKey); break;
+    if (procOn) {
+        s.remove(kHostTxProcCompressorOffKey);
+    } else {
+        s.setValue(kHostTxProcCompressorOffKey, "True");
     }
     s.save();
+}
+
+void AudioEngine::applyTxSpeechProcessorPreset(int level)
+{
+    if (m_clientCompTx) applyHostSpeechProcessorPreset(*m_clientCompTx, level);
 }
 
 void AudioEngine::loadClientCompRxSettings()
