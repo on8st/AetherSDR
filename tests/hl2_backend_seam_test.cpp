@@ -656,6 +656,9 @@ static void forwardPowerWindowPeakWhileKeyed()
           "fwd power: 3000 counts reads above 100 counts");
     check(fwdDbm(false, 100, 3000) == quiet,
           "fwd power unkeyed: the last value, not the window peak");
+    for (int i = 0; i < hl2::FwdPeakHold::kKeyOnWindows; ++i)
+        check(fwdDbm(true, 100, 3000) == quiet,
+              "fwd power keyed, key-on window (#7655): the last value, and no hold armed");
     check(fwdDbm(true, 100, 3000) == loud,
           "fwd power keyed: the window peak (3000), not the last value (100)");
     Access::setKeyedFlag(b, false);

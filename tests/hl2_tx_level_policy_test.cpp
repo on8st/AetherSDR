@@ -21,6 +21,7 @@
 #include <initializer_list>
 #include <cstdio>
 
+using AetherSDR::hl2::FwdPeakHold;
 using AetherSDR::hl2::fwdPeakHoldStep;
 using AetherSDR::hl2::micLevelFromCurve1;
 using AetherSDR::hl2::micSliderToGainDb;
@@ -195,6 +196,57 @@ int main()
     // leave the gauge claiming power out of a radio that has stopped.
     check(near(fwdPeakHoldStep(6.0, 0.0, /*keyed=*/false, kRelease), 0.0),
           "unkeyed, the reading drops to the instantaneous sample at once");
+
+    // ---- Key-on windows (#7655) ----------------------------------------------
+
+    // A key-on junk word in window 1, then a silent carrier. Without the guard
+    // the hold latches the spike and the gauge decays from full scale for
+    // seconds; with it the reading is the carrier by window 3.
+    {
+        FwdPeakHold h;
+        const double kJunkW = 40.0;
+        double shown = h.step(kJunkW, 0.0, /*keyed=*/true, kRelease);
+        check(shown < 0.01, "key-on window 1: a junk peak is not shown");
+        shown = h.step(0.0, 0.0, /*keyed=*/true, kRelease);
+        shown = h.step(0.0, 0.0, /*keyed=*/true, kRelease);
+        check(shown < 0.01, "key-on junk, then 0 W: the reading is ~0 by window 3");
+    }
+
+    // A real carrier from window 1 reads as itself by window 3, and from then
+    // on the hold is the plain fwdPeakHoldStep.
+    {
+        FwdPeakHold h;
+        const double kCarrierW = 5.0;
+        double shown = 0.0;
+        for (int i = 0; i < 3; ++i)
+            shown = h.step(kCarrierW, kCarrierW, /*keyed=*/true, kRelease);
+        check(near(shown, kCarrierW), "steady carrier from window 1: the reading is the carrier by window 3");
+        shown = h.step(1.0, 1.0, /*keyed=*/true, kRelease);
+        check(near(shown, fwdPeakHoldStep(kCarrierW, 1.0, true, kRelease)),
+              "from window 3 on the hold releases exactly as fwdPeakHoldStep");
+    }
+
+    // A second over re-arms the guard: reset() is called on every key-on.
+    {
+        FwdPeakHold h;
+        for (int i = 0; i < 10; ++i)
+            h.step(5.0, 5.0, /*keyed=*/true, kRelease);
+        h.step(0.0, 0.0, /*keyed=*/false, kRelease);
+        h.reset();
+        const double shown = h.step(40.0, 0.0, /*keyed=*/true, kRelease);
+        check(shown < 0.01, "second key-on: the guard re-arms and drops window 1's junk peak");
+        check(near(h.step(0.0, 0.0, /*keyed=*/true, kRelease), 0.0),
+              "second key-on: window 2 is dropped too");
+    }
+
+    // Unkeyed windows never consume the guard.
+    {
+        FwdPeakHold h;
+        for (int i = 0; i < 5; ++i)
+            h.step(9.0, 0.0, /*keyed=*/false, kRelease);
+        check(h.step(40.0, 0.0, /*keyed=*/true, kRelease) < 0.01,
+              "unkeyed windows before key-on leave both key-on windows armed");
+    }
 
     if (g_failures == 0) {
         std::printf("\nALL PASS\n");

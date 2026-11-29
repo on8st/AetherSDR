@@ -5491,7 +5491,7 @@ void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation
         // down. Telemetry is 10 Hz, so a key inside 100 ms of the previous unkey
         // can arrive before any no-carrier sample does, and the new over would
         // open displaying the old one's peak.
-        m_fwdPeakWatts = 0.0;
+        m_fwdPeak.reset();
         // Likewise the SWR gate's envelope: the new over sets its own.
         m_swrGate.reset();
     }
@@ -7927,7 +7927,7 @@ IRadioBackend::HealthSnapshot Hl2Backend::healthSnapshot(std::int64_t nowNs) con
     // forwardPowerW, not this.
     put("forwardPowerPeakW",
         QStringLiteral("Forward (W, approx — peak HOLD, display only)"),
-        t.forwardPowerRaw ? QVariant(m_fwdPeakWatts) : QVariant());
+        t.forwardPowerRaw ? QVariant(m_fwdPeak.heldW) : QVariant());
     // Responses the peak window skipped (isNonMeasurementRaddr1). A few per
     // key-on is what gateware 74.2 does; a count rising all the time means the
     // temperature word reads 0 and the peak hold runs on the last value only.
@@ -8314,7 +8314,7 @@ void Hl2Backend::applyRestoredState(const RestoredRadioState& state)
     // number measured on a different one.
     m_alcGainDb = std::numeric_limits<double>::quiet_NaN();
     m_alcPeakDbfs = std::numeric_limits<double>::quiet_NaN();
-    m_fwdPeakWatts = 0.0;
+    m_fwdPeak.reset();
     m_txMicPeakMaxDbfs = -140.0f;
     // The STAGED restore is reset, even though m_micLevel below is not: it
     // names radio A's document and this call may be radio B arriving with no
@@ -9647,6 +9647,7 @@ void Hl2Backend::pushInitialState()
     }
     m_radioPtt = false;
     m_swrGate.reset();
+    m_fwdPeak.reset();
     ++m_swrPublicationEpoch;
     m_sessionSwrForwardWindows = 0;
     m_sessionSwrGateClears = 0;
@@ -9792,6 +9793,8 @@ void Hl2Backend::publishTelemetry(const Hl2Telemetry& t)
         // ~190 a second and the last one misses speech peaks. Unkeyed: the
         // last value, because a maximum of noise samples would sit above the
         // no-carrier floor MeterModel snaps to zero on.
+        // The first windows of an over take the last sample instead; see
+        // FwdPeakHold.
         const int fwdRaw = (m_keyed && t.forwardPowerPeakRaw)
             ? *t.forwardPowerPeakRaw : *t.forwardPowerRaw;
         const double instantW = directionalWatts(fwdRaw);
@@ -9800,9 +9803,9 @@ void Hl2Backend::publishTelemetry(const Hl2Telemetry& t)
         // forward-power filter to zero the moment a no-carrier sample arrives,
         // and a hold that outlived the transmission would keep re-arming it,
         // leaving the gauge claiming power out of a radio that has stopped.
-        m_fwdPeakWatts = fwdPeakHoldStep(m_fwdPeakWatts, instantW, m_keyed,
-                                         kFwdPeakReleaseAlpha);
-        emit meterUpdate(QStringLiteral("TX:FWDPWR"), wattsToDbm(m_fwdPeakWatts));
+        const double heldW = m_fwdPeak.step(instantW, directionalWatts(*t.forwardPowerRaw),
+                                             m_keyed, kFwdPeakReleaseAlpha);
+        emit meterUpdate(QStringLiteral("TX:FWDPWR"), wattsToDbm(heldW));
     }
     if (t.reversePowerRaw)
         emit meterUpdate(QStringLiteral("TX:REFPWR"),

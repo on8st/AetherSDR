@@ -27,6 +27,7 @@
 #include "core/backends/hl2/Hl2TelemetrySource.h"   // the shared attribution rule
 #include "core/backends/hl2/Hl2RateCommit.h"
 #include "core/backends/hl2/Hl2Receivers.h"
+#include "core/backends/hl2/Hl2TxLevelPolicy.h"  // FwdPeakHold
 #include "core/backends/hl2/MetisProtocol.h"   // Hl2Telemetry
 
 #include <atomic>
@@ -1392,7 +1393,8 @@ private:
     // counts are still logged and published. TxApplet's PEP tick (#2561) therefore
     // tracks the gauge fill on an HL2.
     static constexpr double kFwdPeakReleaseAlpha = 0.05;
-    double m_fwdPeakWatts = 0.0;
+    FwdPeakHold m_fwdPeak;
+    static_assert(FwdPeakHold::kKeyOnWindows == KeyedSwrGate::kKeyOnWindows);
     // Drops keyed SWR from speech-pause windows; see KeyedSwrGate.
     KeyedSwrGate m_swrGate;
 

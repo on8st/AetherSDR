@@ -78,6 +78,34 @@ inline constexpr int kMicLevelCurve = 2;
     return previousPeakW + releaseAlpha * (instantW - previousPeakW);
 }
 
+// The forward-power hold across an over. The first kKeyOnWindows keyed windows
+// can hold the key-on junk words (#6229, #7655), so they publish the window's
+// last sample and arm no hold. Equal to KeyedSwrGate::kKeyOnWindows (asserted
+// in Hl2Backend.h). reset() on every key-on.
+struct FwdPeakHold {
+    static constexpr int kKeyOnWindows = 2;
+    double heldW = 0.0;
+    int keyOnWindowsLeft = kKeyOnWindows;
+
+    // peakW: the window's maximum; lastW: its last sample. Returns heldW.
+    constexpr double step(double peakW, double lastW, bool keyed,
+                          double releaseAlpha) noexcept
+    {
+        if (keyed && keyOnWindowsLeft > 0) {
+            --keyOnWindowsLeft;
+            heldW = lastW;
+        } else {
+            heldW = fwdPeakHoldStep(heldW, keyed ? peakW : lastW, keyed, releaseAlpha);
+        }
+        return heldW;
+    }
+    constexpr void reset() noexcept
+    {
+        heldW = 0.0;
+        keyOnWindowsLeft = kKeyOnWindows;
+    }
+};
+
 // ---- Transmit passband -----------------------------------------------------
 
 // The default TX audio passband for a mode, in Hz. Lives here so
