@@ -8959,6 +8959,13 @@ if(AETHER_HL2_TX_TXA)
     target_link_libraries(hl2_tx_voice_routing_test PRIVATE aethercore Qt6::Core)
     add_test(NAME hl2_tx_voice_routing_test COMMAND hl2_tx_voice_routing_test)
 
+    # The wire peak with a radio voice stage on stays at Hl2TxAlc's target
+    # (hl2-lab d296 R4 b): WDSP's ALC ceiling is 0.99742, not 0.95. Socket-free.
+    add_executable(hl2_tx_stage_peak_test tests/hl2_tx_stage_peak_test.cpp)
+    target_include_directories(hl2_tx_stage_peak_test PRIVATE src tests)
+    target_link_libraries(hl2_tx_stage_peak_test PRIVATE aethercore Qt6::Core)
+    add_test(NAME hl2_tx_stage_peak_test COMMAND hl2_tx_stage_peak_test)
+
     # Measurement tool, not a test (no add_test): the radio-stage release
     # transients and the radio-vs-strip level match (hl2-lab
     # runs/maxi-release-steps-2026-11). Real-time paced, minutes long.
