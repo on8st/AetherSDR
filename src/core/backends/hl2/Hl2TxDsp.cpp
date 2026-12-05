@@ -266,6 +266,29 @@ void Hl2TxDsp::noteFault(const char* why)
     }
 }
 
+// Hl2TxAlc holds the peak INTO TXA. A radio voice stage behind it can lift the
+// peak again, and the only limiter after the stages is TXA's own ALC, which
+// holds its ceiling, not alcTargetPeak: create_txa's `alc` (out_targ 1.0,
+// n_tau 6) gives wcpagc's out_target = (1 - e^-6) x 0.9999 = 0.99742. That put
+// 0.9974 on the wire and +0.58 dB forward power on the dummy load (hl2-lab d296,
+// compressor 2 dB). With a stage running, the output is mapped from that
+// ceiling onto the target. Linear and after the ALC, so dBc figures do not
+// move, and the ALC's maximum gain stays create_txa's 0 dB. SSB and DSB only:
+// there the output is the ALC's, scaled; AM adds a carrier and FM is constant
+// envelope, so a scale would move the carrier, not the peak.
+float Hl2TxDsp::stagePeakScale() const noexcept
+{
+    const WdspChannel::TxVoiceStages* running = appliedTxVoiceStages();
+    const WdspChannel::Mode mode = m_config.mode;
+    if (!m_config.alcEnabled || running == nullptr || !running->anyEnabled()
+        || (mode != WdspChannel::Mode::Lsb && mode != WdspChannel::Mode::Usb
+            && mode != WdspChannel::Mode::Dsb)) {
+        return 1.0f;
+    }
+    const double wdspAlcCeiling = (1.0 - std::exp(-6.0)) * 0.9999;
+    return static_cast<float>(std::min(1.0, m_config.alcTargetPeak / wdspAlcCeiling));
+}
+
 void Hl2TxDsp::exchangeDueBlocks()
 {
     const std::size_t block = m_zeroQ.size();
@@ -316,11 +339,17 @@ void Hl2TxDsp::exchangeDueBlocks()
             off += block;
             continue;
         }
-        for (std::size_t k = 0; k < outBlock; ++k) {
-            // No conjugation (opposite of the phasing build): the signed
-            // passband already gives the HPSDR wire's handedness. Adding -imag()
-            // here would put every SSB mode on the wrong sideband.
-            m_iq.emplace_back(m_outI[k], m_outQ[k]);
+        // No conjugation (opposite of the phasing build): the signed passband
+        // already gives the HPSDR wire's handedness. Adding -imag() here would
+        // put every SSB mode on the wrong sideband.
+        if (const float scale = stagePeakScale(); scale == 1.0f) {
+            for (std::size_t k = 0; k < outBlock; ++k) {
+                m_iq.emplace_back(m_outI[k], m_outQ[k]);
+            }
+        } else {
+            for (std::size_t k = 0; k < outBlock; ++k) {
+                m_iq.emplace_back(m_outI[k] * scale, m_outQ[k] * scale);
+            }
         }
         off += block;
     }

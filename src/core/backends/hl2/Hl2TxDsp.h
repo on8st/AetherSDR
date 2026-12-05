@@ -85,6 +85,8 @@ public:
         // every mode, so WDSP's ALC stays a safety net: TXA's AM/DSB/FM bandpass
         // (100..3000 Hz) lifts a voice peak x1.034, so 0.98 would make it act and
         // the ceiling is ~0.965. Nothing reaches the int16 clamp (max |I|,|Q| 0.953).
+        // A radio voice stage can lift the peak past it into that ALC; then the
+        // SSB/DSB output is scaled back to this target (stagePeakScale()).
         double alcTargetPeak = 0.95;
         // No attack constant: each sample that needs the reduction has it
         // (Hl2TxAlc.h), so nothing overshoots into the hard clamp.
@@ -408,6 +410,9 @@ private:
     void noteFault(const char* why);
     bool channelOutputReady();
     qint64 exchangeStallNs() const noexcept;
+    // What the modulator output is multiplied by: exactly 1 with no radio stage
+    // running, else alcTargetPeak over TXA's ALC ceiling (Hl2TxDsp.cpp).
+    float stagePeakScale() const noexcept;
     std::vector<float> m_exchangePending;
     QTimer* m_exchangeTimer = nullptr;
     // When the block now at the head of m_exchangePending got there. Invalid
