@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 700" width="1240" height="700" font-family="Helvetica, Arial, sans-serif">
+  <title>HL2 transmit path in AetherSDR: MIC slider as on a Flex with a PC microphone (proposed)</title>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2b3440"/>
+    </marker>
+    <marker id="arrg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#9aa3ad"/>
+    </marker>
+    <style>
+      .band { fill:#f4f1ea; stroke:#d6d0c2; }
+      .bandlabel { font-size:13px; font-weight:700; fill:#6b5f45; letter-spacing:1.5px; }
+      .on { fill:#ffffff; stroke:#2b3440; stroke-width:1.6; }
+      .key { fill:#fff4dc; stroke:#b7791f; stroke-width:2; }
+      .off { fill:#f7f7f7; stroke:#9aa3ad; stroke-width:1.2; stroke-dasharray:5 4; }
+      .t { font-size:14px; fill:#1d242c; font-weight:600; }
+      .s { font-size:11.5px; fill:#4a5561; }
+      .toff { font-size:14px; fill:#8a939c; font-weight:600; }
+      .soff { font-size:11.5px; fill:#9aa3ad; }
+      .wire { stroke:#2b3440; stroke-width:1.8; fill:none; }
+      .wireg { stroke:#9aa3ad; stroke-width:1.4; fill:none; stroke-dasharray:4 4; }
+      .note { font-size:12px; fill:#4a5561; }
+      .h1 { font-size:22px; font-weight:700; fill:#1d242c; }
+      .h2 { font-size:13px; fill:#4a5561; }
+    </style>
+  </defs>
+
+  <rect width="1240" height="700" fill="#fbfaf7"/>
+  <text x="30" y="40" class="h1">HL2 transmit path, proposed: the MIC slider as on a Flex with a PC microphone</text>
+  <text x="30" y="62" class="h2">Proposed change (in work, branch hl2/mic-slider-as-flex), on top of #7747. Every HL2 voice stage off by default, as in #7747.</text>
+
+  <!-- Row 1: host audio -->
+  <rect x="20" y="85" width="1200" height="150" rx="10" class="band"/>
+  <text x="36" y="106" class="bandlabel">AETHERSDR: AUDIO (48 kHz, mono)</text>
+
+  <rect x="40" y="114" width="150" height="50" rx="8" class="on"/>
+  <text x="115" y="136" text-anchor="middle" class="t">Mic input</text>
+  <text x="115" y="153" text-anchor="middle" class="s">OS input level</text>
+
+  <rect x="215" y="114" width="240" height="50" rx="8" class="on"/>
+  <text x="335" y="136" text-anchor="middle" class="t">AetherTX strip</text>
+  <text x="335" y="153" text-anchor="middle" class="s">as the operator set it</text>
+
+  <rect x="480" y="108" width="200" height="62" rx="8" class="key"/>
+  <text x="580" y="131" text-anchor="middle" class="t">MIC slider: 0-100 %</text>
+  <text x="580" y="148" text-anchor="middle" class="s">PC mic gain, attenuator only</text>
+  <text x="580" y="163" text-anchor="middle" class="s">exactly as on a Flex</text>
+
+  <rect x="40" y="178" width="640" height="46" rx="8" class="on"/>
+  <text x="360" y="198" text-anchor="middle" class="t">TCI / DAX voice: not scaled by the MIC slider (as on a Flex)</text>
+  <text x="360" y="215" text-anchor="middle" class="s">the sending client sets its own level</text>
+
+  <circle cx="740" cy="165" r="6" fill="#2b3440"/>
+
+  <rect x="880" y="120" width="320" height="90" rx="8" class="key"/>
+  <text x="1040" y="148" text-anchor="middle" class="t">Hl2TxAlc: peak 0.95</text>
+  <text x="1040" y="168" text-anchor="middle" class="s">reduction only, no makeup gain</text>
+  <text x="1040" y="185" text-anchor="middle" class="s">per-sample attack, 0.5 s release</text>
+  <text x="1040" y="202" text-anchor="middle" class="s">no mic gain in the modulator any more</text>
+
+  <path d="M190,139 L213,139" class="wire" marker-end="url(#arr)"/>
+  <path d="M455,139 L478,139" class="wire" marker-end="url(#arr)"/>
+  <path d="M680,139 L715,139 L735,160" class="wire"/>
+  <path d="M680,201 L715,201 L735,170" class="wire"/>
+  <path d="M746,165 L878,165" class="wire" marker-end="url(#arr)"/>
+  <text x="812" y="157" text-anchor="middle" class="s">unity</text>
+
+  <!-- connector down to TXA -->
+  <path d="M1040,210 L1040,250 L80,250 L80,300" class="wire" marker-end="url(#arr)"/>
+
+  <!-- Row 2: WDSP TXA -->
+  <rect x="20" y="265" width="1200" height="215" rx="10" class="band"/>
+  <text x="36" y="286" class="bandlabel">WDSP TXA (xtxa, TXA.c:549-585): ORDER AS IN THE CODE</text>
+
+  <rect x="35" y="302" width="95" height="70" rx="8" class="on"/>
+  <text x="82" y="332" text-anchor="middle" class="t">Panel</text>
+  <text x="82" y="350" text-anchor="middle" class="s">gain stage</text>
+
+  <rect x="150" y="302" width="105" height="70" rx="8" class="off"/>
+  <text x="202" y="328" text-anchor="middle" class="toff">Phase rot.</text>
+  <text x="202" y="346" text-anchor="middle" class="soff">off</text>
+
+  <rect x="275" y="302" width="85" height="70" rx="8" class="off"/>
+  <text x="317" y="328" text-anchor="middle" class="toff">EQ</text>
+  <text x="317" y="346" text-anchor="middle" class="soff">off</text>
+
+  <rect x="380" y="302" width="100" height="70" rx="8" class="off"/>
+  <text x="430" y="328" text-anchor="middle" class="toff">Leveler</text>
+  <text x="430" y="346" text-anchor="middle" class="soff">off</text>
+
+  <rect x="500" y="302" width="85" height="70" rx="8" class="off"/>
+  <text x="542" y="328" text-anchor="middle" class="toff">CFC</text>
+  <text x="542" y="346" text-anchor="middle" class="soff">off</text>
+
+  <rect x="605" y="302" width="130" height="70" rx="8" class="on"/>
+  <text x="670" y="328" text-anchor="middle" class="t">TX bandpass</text>
+  <text x="670" y="346" text-anchor="middle" class="s">bp0, min. phase</text>
+  <text x="670" y="362" text-anchor="middle" class="s">per mode</text>
+
+  <rect x="755" y="302" width="135" height="70" rx="8" class="off"/>
+  <text x="822" y="328" text-anchor="middle" class="toff">COMP + bp1</text>
+  <text x="822" y="346" text-anchor="middle" class="soff">off (CESSB never)</text>
+
+  <rect x="910" y="296" width="150" height="82" rx="8" class="on"/>
+  <text x="985" y="322" text-anchor="middle" class="t">WDSP ALC</text>
+  <text x="985" y="340" text-anchor="middle" class="s">ceiling 0.99742</text>
+  <text x="985" y="356" text-anchor="middle" class="s">max gain 0 dB</text>
+  <text x="985" y="372" text-anchor="middle" class="s">idle: input ≤ 0.95</text>
+
+  <rect x="1080" y="302" width="125" height="70" rx="8" class="on"/>
+  <text x="1142" y="324" text-anchor="middle" class="t">Modulator</text>
+  <text x="1142" y="342" text-anchor="middle" class="s">AM / FM if mode</text>
+  <text x="1142" y="358" text-anchor="middle" class="s">out resampler</text>
+
+  <path d="M130,337 L148,337" class="wireg" marker-end="url(#arrg)"/>
+  <path d="M255,337 L273,337" class="wireg" marker-end="url(#arrg)"/>
+  <path d="M360,337 L378,337" class="wireg" marker-end="url(#arrg)"/>
+  <path d="M480,337 L498,337" class="wireg" marker-end="url(#arrg)"/>
+  <path d="M585,337 L603,337" class="wireg" marker-end="url(#arrg)"/>
+  <path d="M735,337 L753,337" class="wireg" marker-end="url(#arrg)"/>
+  <path d="M890,337 L908,337" class="wireg" marker-end="url(#arrg)"/>
+  <path d="M1060,337 L1078,337" class="wire" marker-end="url(#arr)"/>
+
+  <text x="36" y="410" class="note">Dashed = the HL2 voice stages from #7747, all off by default (each needs this radio's own TxProcessing row). Signal passes straight through them.</text>
+  <text x="36" y="430" class="note">With every stage off the peak into the WDSP ALC stays at Hl2TxAlc's 0.95, below its 0.99742 ceiling, so the WDSP ALC is only a safety net.</text>
+  <text x="36" y="450" class="note">With the HL2 compressor on, the WDSP ALC does the limiting: peak 0.997, forward power +0.58 dB on the dummy load (run d296).</text>
+  <text x="36" y="470" class="note">New: a quiet-microphone notice during transmit (peak in the first 3 s) shows the OS input level and offers to raise it, with a confirmation.</text>
+
+  <!-- connector down to radio -->
+  <path d="M1142,372 L1142,500 L80,500 L80,545" class="wire" marker-end="url(#arr)"/>
+
+  <!-- Row 3: radio -->
+  <rect x="20" y="510" width="1200" height="170" rx="10" class="band"/>
+  <text x="36" y="531" class="bandlabel">TO THE RADIO</text>
+
+  <rect x="35" y="547" width="165" height="80" rx="8" class="on"/>
+  <text x="117" y="577" text-anchor="middle" class="t">IQ, int16</text>
+  <text x="117" y="596" text-anchor="middle" class="s">hard clamp, never reached</text>
+  <text x="117" y="612" text-anchor="middle" class="s">at default (max 0.953)</text>
+
+  <rect x="240" y="547" width="170" height="80" rx="8" class="on"/>
+  <text x="325" y="577" text-anchor="middle" class="t">EP2 over UDP</text>
+  <text x="325" y="596" text-anchor="middle" class="s">Metis protocol 1</text>
+  <text x="325" y="612" text-anchor="middle" class="s">MOX in every C0</text>
+
+  <rect x="450" y="547" width="170" height="80" rx="8" class="on"/>
+  <text x="535" y="577" text-anchor="middle" class="t">HL2 gateware</text>
+  <text x="535" y="596" text-anchor="middle" class="s">TX drive (0x09)</text>
+  <text x="535" y="612" text-anchor="middle" class="s">upconversion</text>
+
+  <rect x="660" y="547" width="150" height="80" rx="8" class="on"/>
+  <text x="735" y="577" text-anchor="middle" class="t">AD9866 DAC</text>
+  <text x="735" y="596" text-anchor="middle" class="s">RF out</text>
+
+  <rect x="850" y="537" width="150" height="55" rx="8" class="on"/>
+  <text x="925" y="561" text-anchor="middle" class="t">PA → ANT</text>
+  <text x="925" y="579" text-anchor="middle" class="s">default route</text>
+
+  <rect x="850" y="607" width="150" height="55" rx="8" class="off"/>
+  <text x="925" y="631" text-anchor="middle" class="toff">RF1 (PA off)</text>
+  <text x="925" y="649" text-anchor="middle" class="soff">alternative route, #4954</text>
+
+  <rect x="1040" y="537" width="165" height="55" rx="8" class="on"/>
+  <text x="1122" y="561" text-anchor="middle" class="t">Antenna</text>
+  <text x="1122" y="579" text-anchor="middle" class="s">bench: Trio port 6 Dummy</text>
+
+  <path d="M200,587 L238,587" class="wire" marker-end="url(#arr)"/>
+  <path d="M410,587 L448,587" class="wire" marker-end="url(#arr)"/>
+  <path d="M620,587 L658,587" class="wire" marker-end="url(#arr)"/>
+  <path d="M810,575 L848,565" class="wire" marker-end="url(#arr)"/>
+  <path d="M810,600 L848,632" class="wireg" marker-end="url(#arrg)"/>
+  <path d="M1000,564 L1038,564" class="wire" marker-end="url(#arr)"/>
+
+  <text x="1215" y="692" text-anchor="end" class="note">ON8ST · proposal, hand-drawn, 2026-12-06</text>
+</svg>
