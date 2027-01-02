@@ -33,6 +33,8 @@
 namespace AetherSDR {
 struct RadioModelWakeTestAccess {
     static void identity(RadioModel& radio, const QString& serial) { radio.m_lastInfo.serial = serial; }
+    // What a reconnect does first (handRestoredStateToBackend).
+    static void reload(RadioModel& radio) { radio.loadClientTransverters(); }
 };
 }  // namespace AetherSDR
 
@@ -84,6 +86,15 @@ struct Hl2DriveCeilingTestAccess {
         return b.m_replayUnreopened.size();
     }
     static std::size_t receivers(const Hl2Backend& b) { return b.m_rx.size(); }
+    static void setBand(Hl2Backend& b, const QString& band) { b.m_currentBandKey = band; }
+    static void route(Hl2Backend& b, TxRoute r) { b.applyTxRoute(r); }
+    // The connect-time drive restore, with the IF band's stored drive.
+    static void seedConnectDrive(Hl2Backend& b, int percent)
+    {
+        b.m_haveRestoredState = true;
+        b.m_driveByBand.insert(b.m_currentBandKey, percent);
+        b.seedConnectDrive();
+    }
     static QJsonObject txSetpoints(const Hl2Backend& b)
     {
         return b.currentOperatingState().extension.value(QStringLiteral("txSetpoints")).toObject();
@@ -213,7 +224,8 @@ struct Fixture {
     SliceModel* slice{nullptr};
     QStringList interlocks;
 
-    explicit Fixture(int slices = 1, bool optIn = true)
+    explicit Fixture(int slices = 1, bool optIn = true,
+                     const QString& serial = QStringLiteral("hl2-xvtr"), bool setList = true)
     {
         auto owned = std::make_unique<ForwardingBackend>();
         backend = owned.get();
@@ -229,7 +241,7 @@ struct Fixture {
         // to the model's transmit touchpoint as production delivers them.
         QObject::connect(&backend->inner, &IRadioBackend::transmitChanged, &radio,
                          [this](const TransmitDelta& d) { radio.applyBackendTransmitDeltaForTest(d); });
-        RadioModelWakeTestAccess::identity(radio, QStringLiteral("hl2-xvtr"));
+        RadioModelWakeTestAccess::identity(radio, serial);
         for (int i = 0; i < slices; ++i) {
             check(radio.automationApplySliceFixture(i, QString(QChar('A' + i))),
                   "socket-free slice fixture installed");
@@ -246,7 +258,9 @@ struct Fixture {
                          [this](const QString&, const QString& key, const QString&) { interlocks << key; });
         // The operator's power, confirmed by the HL2's report of it.
         radio.transmitModel().setRfPower(100);
-        radio.setClientTransverters({twoMetres(), threeCm()});
+        if (setList) {
+            radio.setClientTransverters({twoMetres(), threeCm()});
+        }
     }
     int wire() { return Access::wireDrive(backend->inner); }
     const ClientTransverter* active() const { return radio.clientTransverters().active(); }
@@ -413,6 +427,74 @@ void noReplayedReceiverUnderACap()
           "under a cap a remembered extra receiver is kept for later, not reopened");
 }
 
+// A hold after a row is disabled on the IF survives a reconnect and a restart
+// of the same radio, and is not inherited by another radio.
+void holdSurvivesReconnect(const ClientTransverter& row, const QString& serial)
+{
+    const int held = driveFor(row.maxPowerPercent);
+    {
+        Fixture f(1, true, serial);
+        f.radio.setClientTransverters({row});
+        f.slice->setFrequency(144.300);
+        ClientTransverter disabled = row;
+        disabled.enabled = false;
+        f.radio.setClientTransverters({disabled});
+        check(!f.active() && Access::reg(f.backend->inner) == held, "row disabled on the IF: drive held");
+        RadioModelWakeTestAccess::reload(f.radio);
+        Access::seedConnectDrive(f.backend->inner, 80);
+        check(Access::reg(f.backend->inner) == held,
+              "a reconnect (same radio) keeps the hold when 10 m's 80 % is restored");
+    }
+    {
+        Fixture restart(1, true, serial, false);
+        RadioModelWakeTestAccess::reload(restart.radio);
+        Access::qsy(restart.backend->inner, 28.3e6);
+        Access::seedConnectDrive(restart.backend->inner, 80);
+        check(Access::reg(restart.backend->inner) == held,
+              "a restart (stored document, same radio) keeps the hold");
+        restart.backend->report(14.200);
+        check(Access::reg(restart.backend->inner) == driveFor(80),
+              "and a report off the IF, unkeyed, releases it");
+    }
+    {
+        Fixture other(1, true, serial + QStringLiteral("-other"), false);
+        RadioModelWakeTestAccess::reload(other.radio);
+        Access::qsy(other.backend->inner, 28.3e6);
+        Access::seedConnectDrive(other.backend->inner, 80);
+        check(Access::reg(other.backend->inner) == driveFor(80), "another radio does not inherit the hold");
+    }
+}
+
+void untouchedDriveIsKeptAcrossACap()
+{
+    hl2::Hl2Backend b;
+    Access::startSession(b);
+    Access::setBand(b, QStringLiteral("20m"));
+    check(Access::bandDrive(b, QStringLiteral("20m")) == -1 && Access::rfPowerPercent(b) == 100,
+          "a fresh HL2 on 20 m at 100 % with nothing stored");
+    b.setTransmitPowerCap(5);
+    Access::qsy(b, 28.5e6);
+    Access::qsy(b, 14.2e6);
+    b.setTransmitPowerCap(-1);
+    check(Access::rfPowerPercent(b) == 100 && Access::wireDrive(b) == driveFor(100),
+          "20 m's never-changed 100 % comes back after the cap");
+}
+
+void liftOnRf1RecallsTheBandDrive()
+{
+    hl2::Hl2Backend b;
+    Access::startSession(b);
+    Access::qsy(b, 7.1e6);
+    b.setTxPower(60);
+    b.setTransmitPowerCap(5);
+    b.setTxPower(3);
+    Access::route(b, hl2::TxRoute::Rf1);
+    b.setTransmitPowerCap(-1);
+    const QJsonObject drive = Access::txSetpoints(b).value(QStringLiteral("driveByBand")).toObject();
+    check(Access::rfPowerPercent(b) == 60 && drive.value(QStringLiteral("40m")).toInt() == 60,
+          "a lift on RF1 recalls 40 m's 60 %, and 3 % is not saved as 40 m's drive");
+}
+
 void oneOpenSliceOnly()
 {
     Fixture two(2);
@@ -467,8 +549,12 @@ int main(int argc, char** argv)
     receiveOnlyHoldsZeroDrive();
     transverterSettingsStayOutOfBandMemory();
     noReplayedReceiverUnderACap();
+    untouchedDriveIsKeptAcrossACap();
+    liftOnRf1RecallsTheBandDrive();
     oneOpenSliceOnly();
     ifOutsideTheTuningRange();
+    holdSurvivesReconnect(twoMetresReceiveOnly(), QStringLiteral("hl2-xvtr-hold-rx"));
+    holdSurvivesReconnect(twoMetres(), QStringLiteral("hl2-xvtr-hold-cap"));
 
     std::fprintf(stderr, "%s (%d failed)\n", g_failures == 0 ? "ALL PASSED" : "FAILED", g_failures);
     return g_failures == 0 ? 0 : 1;

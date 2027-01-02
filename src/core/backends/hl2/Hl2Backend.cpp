@@ -4358,6 +4358,10 @@ void Hl2Backend::setTransmitPowerCap(int percent)
         return;
     }
     const bool lifted = capHeld() && cap < 0;
+    if (!capHeld() && cap >= 0 && !m_currentBandKey.isEmpty()) {
+        // The band's setting as it stands, kept before the cap stops stores.
+        m_driveByBand.insert(m_currentBandKey, m_rfPowerPercent);
+    }
     m_powerCapPercent = cap;
     if (lifted) {
         // Nothing was stored while capped: the current band's own setting applies again.
@@ -4377,9 +4381,11 @@ void Hl2Backend::recallBandDriveAfterCap()
         return;
     }
     const int drive = m_driveByBand.value(m_currentBandKey, m_driveDefaultPercent);
-    if (drive >= 0 && m_txRoute == hl2::TxRoute::Ant && !m_tuning) {
+    if (drive >= 0) {
         m_rfPowerPercent = drive;
-        m_driveRequestPercent = drive;
+        if (m_txRoute == hl2::TxRoute::Ant && !m_tuning) {
+            m_driveRequestPercent = drive;
+        }
     }
     applyTuneMemoryFor(m_currentBandKey);
     notifyOperatingStateChanged();

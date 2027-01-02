@@ -3379,6 +3379,10 @@ private:
     void updateClientTransverterRxOnlyHold();
     // Some reported receive frequency lies in lowMhz..highMhz, or none is reported.
     bool radioReportedInside(double lowMhz, double highMhz) const;
+    // The drive hold the backend holds ({cap, ifLowMhz, ifHighMhz}); empty = none.
+    QJsonObject clientTransverterHoldJson() const;
+    // Resumes a hold stored in this radio's ClientTransverters document.
+    void restoreClientTransverterHold(const QJsonObject& hold);
     // Puts back what the radio last reported after a refused tune, so the
     // slice does not go on showing a frequency the radio is not on.
     void showLastReportedSliceFrequency(SliceModel* slice);
@@ -3454,6 +3458,8 @@ private:
     bool m_xvtrRxOnlyHold{false};
     double m_xvtrRxOnlyIfLowMhz{0.0};
     double m_xvtrRxOnlyIfHighMhz{0.0};
+    // The hold last written to the ClientTransverters document.
+    QJsonObject m_xvtrSavedHold;
 
     // Backward-compat helpers for active panadapter (Phase 1)
     QString activeWfId() const {

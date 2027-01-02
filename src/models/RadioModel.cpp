@@ -5033,6 +5033,7 @@ void RadioModel::clearClientTransverterState()
     m_xvtrWriteConfirmed = false;
     m_xvtrBackendCap.reset();
     m_xvtrRxOnlyHold = false;
+    m_xvtrSavedHold = {};
     if (m_xvtrRestoreRetry) {
         m_xvtrRestoreRetry->stop();
     }
@@ -5091,11 +5092,12 @@ void RadioModel::loadClientTransverters()
     }
     m_clientXvtrs.setTransverters(list);
     m_clientXvtrs.setActiveIndex(doc.value(QStringLiteral("active")).toInt(-1));
+    restoreClientTransverterHold(doc.value(QStringLiteral("hold")).toObject());
     cacheClientTransverterNativeRange();
     qCDebug(lcProtocol) << "RadioModel: client transverters loaded" << list.size()
                         << "active" << m_clientXvtrs.activeIndex();
-    // Nothing from an earlier session is restored: this session's cap starts
-    // from the first RF power the radio reports.
+    // Only the drive hold is carried over; this session's cap starts from the
+    // first RF power the radio reports.
     m_xvtrRestoreRfPower = -1;
     applyClientTransverterPowerCap();
 }
@@ -5109,10 +5111,50 @@ void RadioModel::saveClientTransverters()
     for (const ClientTransverter& t : m_clientXvtrs.transverters()) {
         arr.append(t.toJson());
     }
-    settingsScope().setFeature(QStringLiteral("ClientTransverters"), 1,
-                               QJsonObject{{QStringLiteral("transverters"), arr},
-                                           {QStringLiteral("active"),
-                                            m_clientXvtrs.activeIndex()}});
+    QJsonObject doc{{QStringLiteral("transverters"), arr},
+                    {QStringLiteral("active"), m_clientXvtrs.activeIndex()}};
+    // The drive hold outlives a reconnect and a restart of this radio's session.
+    const QJsonObject hold = clientTransverterHoldJson();
+    if (!hold.isEmpty()) {
+        doc.insert(QStringLiteral("hold"), hold);
+    }
+    m_xvtrSavedHold = hold;
+    settingsScope().setFeature(QStringLiteral("ClientTransverters"), 1, doc);
+}
+
+QJsonObject RadioModel::clientTransverterHoldJson() const
+{
+    if (!m_xvtrBackendCap || *m_xvtrBackendCap < 0) {
+        return {};
+    }
+    const bool rxOnly = m_xvtrRxOnlyHold;
+    return {{QStringLiteral("cap"), *m_xvtrBackendCap},
+            {QStringLiteral("ifLowMhz"), rxOnly ? m_xvtrRxOnlyIfLowMhz : m_xvtrHeldIfLowMhz},
+            {QStringLiteral("ifHighMhz"), rxOnly ? m_xvtrRxOnlyIfHighMhz : m_xvtrHeldIfHighMhz}};
+}
+
+void RadioModel::restoreClientTransverterHold(const QJsonObject& hold)
+{
+    m_xvtrSavedHold = hold;
+    const int cap = hold.value(QStringLiteral("cap")).toInt(-1);
+    const double lowMhz = hold.value(QStringLiteral("ifLowMhz")).toDouble();
+    const double highMhz = hold.value(QStringLiteral("ifHighMhz")).toDouble();
+    if (cap < 0 || !(highMhz > lowMhz)) {
+        return;
+    }
+    // Released only by the usual check: unkeyed and a report off this IF.
+    if (cap == 0) {
+        m_xvtrRxOnlyHold = true;
+        m_xvtrRxOnlyIfLowMhz = lowMhz;
+        m_xvtrRxOnlyIfHighMhz = highMhz;
+    } else {
+        m_xvtrAppliedCap = std::min(cap, 100);
+        m_xvtrHoldAfterLeave = true;
+        m_xvtrHeldIfLowMhz = lowMhz;
+        m_xvtrHeldIfHighMhz = highMhz;
+    }
+    qCInfo(lcProtocol) << "RadioModel: transverter drive hold restored at" << cap
+                       << "% on the IF" << lowMhz << "-" << highMhz << "MHz";
 }
 
 bool RadioModel::backendQualifiesForClientTransverters() const
@@ -5479,6 +5521,9 @@ void RadioModel::applyClientTransverterPowerCap()
     const auto pushOnExit = qScopeGuard([this] {
         m_xvtrApplyingCap = false;
         pushClientTransverterPowerCap();
+        if (clientTransverterHoldJson() != m_xvtrSavedHold) {
+            saveClientTransverters();
+        }
         // A hold with no active transverter ends on an unkey no signal may announce.
         if (m_xvtrRxOnlyHold && !m_clientXvtrs.active() && radioMayBeKeyed() && m_xvtrRestoreRetry) {
             m_xvtrRestoreRetry->start();
